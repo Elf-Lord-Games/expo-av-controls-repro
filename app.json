@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Expo AV Controls Repro",
+    "slug": "expo-av-controls-repro",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "expo-av-controls-repro",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.repro.expoavcontrols",
+      "supportsTablet": true,
+      "infoPlist": {
+        "UIBackgroundModes": ["audio"]
+      }
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true
+        }
+      ],
+      [
+        "expo-video",
+        {
+          "supportsBackgroundPlayback": true,
+          "supportsPictureInPicture": true
+        }
+      ]
+    ]
+  }
+}

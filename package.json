@@ -1,0 +1,25 @@
+{
+  "name": "expo-av-controls-repro",
+  "version": "1.0.0",
+  "private": true,
+  "main": "expo/AppEntry",
+  "scripts": {
+    "start": "expo start",
+    "ios": "expo run:ios --device",
+    "prebuild": "expo prebuild --clean"
+  },
+  "dependencies": {
+    "@babel/core": "^7.26.0",
+    "expo": "55.0.2",
+    "expo-audio": "55.0.13",
+    "expo-video": "~55.0.9",
+    "react": "19.2.0",
+    "react-native": "0.83.2"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.14",
+    "babel-preset-expo": "~55.0.8",
+    "typescript": "^5"
+  },
+  "packageManager": "pnpm@10.28.0"
+}
