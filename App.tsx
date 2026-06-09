@@ -1,171 +1,349 @@
-import { useEvent } from 'expo';
+import { useEvent } from "expo";
+import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
+import type { AudioPlayer } from "expo-audio";
+import { useVideoPlayer, VideoView } from "expo-video";
 import {
-  setAudioModeAsync,
-  useAudioPlayer,
-  useAudioPlayerStatus,
-} from 'expo-audio';
-import type { AudioPlayer } from 'expo-audio';
-import { useVideoPlayer, VideoView } from 'expo-video';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Button,
   Platform,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
+  StatusBar,
   Text,
   View,
-} from 'react-native';
+} from "react-native";
 
-const audioSource = {
-  uri: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
+const defaultAudioUrl =
+  "https://cloud.sermonaudio.com/media/audio/high/1232520143712.mp3?ts=1767992256&language=eng&download=true";
+
+const sermonData = {
+  title: "FILM: The Story of SermonAudio",
+  speaker: "Steven Lee",
+  broadcasterName: "SermonAudio Classics",
+  artwork:
+    "https://vps.sermonaudio.com/resize_image/speakers/podcast/600/600/leesteven-01.jpg",
+  videoUrl:
+    "https://cloud.sermonaudio.com/media/video/lo/1232520143712.m3u8?ts=1781019512",
 };
 
-const videoSource = {
-  uri: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-  metadata: {
-    title: 'Video repro track',
-    artist: 'Expo Video',
-    artwork:
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/BigBuckBunny.jpg',
-  },
+const audioSource = {
+  uri: defaultAudioUrl,
 };
 
 const audioMetadata = {
-  title: 'Audio repro track',
-  artist: 'Expo Audio',
-  albumTitle: 'expo-audio / expo-video controls repro',
-  artworkUrl:
-    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/BigBuckBunny.jpg',
+  title: sermonData.title,
+  artist: sermonData.speaker,
+  albumTitle: sermonData.broadcasterName,
+  artworkUrl: sermonData.artwork,
 };
 
-type Mode = 'audio' | 'video' | 'stopped';
+type Mode = "audio" | "video" | "stopped";
+type LogEntry = {
+  id: number;
+  message: string;
+};
+
+type VideoSnapshot = {
+  currentTime: number;
+  playing: boolean;
+  status: string;
+};
+
+type VideoHandle = {
+  pause: () => void;
+  play: () => void;
+  stop: () => void;
+};
+
+type VideoPlayerViewProps = {
+  onSnapshotChange: (snapshot: VideoSnapshot) => void;
+};
+
+const VideoPlayerView = forwardRef<VideoHandle, VideoPlayerViewProps>(
+  ({ onSnapshotChange }, ref) => {
+    const videoSource = useMemo(
+      () => ({
+        uri: sermonData.videoUrl,
+        metadata: {
+          title: sermonData.title,
+          artist: sermonData.speaker,
+          artwork: sermonData.artwork,
+        },
+      }),
+      [],
+    );
+
+    const videoPlayer = useVideoPlayer(videoSource, (player) => {
+      player.staysActiveInBackground = true;
+      player.showNowPlayingNotification = true;
+      player.preservesPitch = true;
+    });
+    const videoStatus = useEvent(videoPlayer, "statusChange", {
+      status: videoPlayer.status,
+    });
+    const videoPlaying = useEvent(videoPlayer, "playingChange", {
+      isPlaying: videoPlayer.playing,
+    });
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        pause: () => {
+          videoPlayer.pause();
+        },
+        play: () => {
+          videoPlayer.staysActiveInBackground = true;
+          videoPlayer.showNowPlayingNotification = true;
+          videoPlayer.currentTime = 0;
+          videoPlayer.play();
+        },
+        stop: () => {
+          videoPlayer.staysActiveInBackground = false;
+          videoPlayer.showNowPlayingNotification = false;
+          videoPlayer.pause();
+        },
+      }),
+      [videoPlayer],
+    );
+
+    useEffect(() => {
+      const interval = setInterval(() => {
+        onSnapshotChange({
+          currentTime: videoPlayer.currentTime,
+          playing: videoPlaying.isPlaying,
+          status: videoStatus.status,
+        });
+      }, 500);
+
+      return () => clearInterval(interval);
+    }, [
+      onSnapshotChange,
+      videoPlayer,
+      videoPlaying.isPlaying,
+      videoStatus.status,
+    ]);
+
+    return (
+      <View style={styles.videoFrame}>
+        <VideoView
+          style={styles.video}
+          player={videoPlayer}
+          allowsPictureInPicture
+          nativeControls
+        />
+      </View>
+    );
+  },
+);
 
 export default function App() {
-  const [mode, setMode] = useState<Mode>('stopped');
-  const [log, setLog] = useState<string[]>([]);
+  const [mode, setMode] = useState<Mode>("stopped");
+  const [log, setLog] = useState<LogEntry[]>([]);
+  const [videoKey, setVideoKey] = useState(0);
+  const [videoSnapshot, setVideoSnapshot] = useState<VideoSnapshot>({
+    currentTime: 0,
+    playing: false,
+    status: "idle",
+  });
+  const nextLogIdRef = useRef(0);
+  const audioPlayerRef = useRef<AudioPlayer | null>(null);
+  const videoRef = useRef<VideoHandle | null>(null);
+  const [audioSnapshot, setAudioSnapshot] = useState({
+    currentTime: 0,
+    playbackState: "idle",
+    playing: false,
+  });
 
   const appendLog = useCallback((message: string) => {
-    setLog(previous => [
-      `${new Date().toLocaleTimeString()} ${message}`,
+    const nextLogId = nextLogIdRef.current;
+    nextLogIdRef.current += 1;
+
+    setLog((previous) => [
+      {
+        id: nextLogId,
+        message: `${new Date().toLocaleTimeString()} ${message}`,
+      },
       ...previous.slice(0, 19),
     ]);
   }, []);
-
-  const audioPlayer = useAudioPlayer(audioSource, {
-    updateInterval: 500,
-    keepAudioSessionActive: true,
-  });
-  const audioStatus = useAudioPlayerStatus(audioPlayer);
-
-  const videoPlayer = useVideoPlayer(videoSource, player => {
-    player.loop = true;
-    player.staysActiveInBackground = true;
-    player.showNowPlayingNotification = true;
-  });
-  const videoStatus = useEvent(videoPlayer, 'statusChange', {
-    status: videoPlayer.status,
-  });
-  const videoPlaying = useEvent(videoPlayer, 'playingChange', {
-    isPlaying: videoPlayer.playing,
-  });
 
   useEffect(() => {
     void setAudioModeAsync({
       playsInSilentMode: true,
       shouldPlayInBackground: true,
-      interruptionMode: 'doNotMix',
+      interruptionMode: "doNotMix",
     });
   }, []);
 
-  const enableAudioLockScreen = useCallback(
-    (player: AudioPlayer) => {
-      player.setActiveForLockScreen(true, audioMetadata, {
-        showSeekForward: true,
-        showSeekBackward: true,
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const audioPlayer = audioPlayerRef.current;
+      setAudioSnapshot({
+        currentTime: audioPlayer?.currentTime ?? 0,
+        playbackState:
+          audioPlayer?.currentStatus?.playbackState ?? "not-created",
+        playing: audioPlayer?.playing ?? false,
       });
-    },
-    [],
-  );
+    }, 500);
+
+    return () => {
+      clearInterval(interval);
+      audioPlayerRef.current?.remove();
+      audioPlayerRef.current = null;
+    };
+  }, []);
+
+  const enableAudioLockScreen = useCallback((player: AudioPlayer) => {
+    player.setActiveForLockScreen(true, audioMetadata, {
+      showSeekForward: true,
+      showSeekBackward: true,
+    });
+  }, []);
 
   const playAudio = useCallback(() => {
-    videoPlayer.pause();
-    audioPlayer.seekTo(0).catch(() => undefined);
+    const audioPlayer =
+      audioPlayerRef.current ?? createAudioPlayer(audioSource.uri);
+    audioPlayerRef.current = audioPlayer;
+
+    videoRef.current?.pause();
     enableAudioLockScreen(audioPlayer);
+    audioPlayer.seekTo(0).catch(() => undefined);
     audioPlayer.play();
-    setMode('audio');
-    appendLog('Switched to audio. Audio marked active for lock-screen controls.');
-  }, [appendLog, audioPlayer, enableAudioLockScreen, videoPlayer]);
+    setMode("audio");
+    appendLog(
+      "Switched to audio. Audio marked active for lock-screen controls.",
+    );
+  }, [appendLog, enableAudioLockScreen]);
 
   const playVideo = useCallback(() => {
-    audioPlayer.pause();
-    audioPlayer.setActiveForLockScreen(false);
-    videoPlayer.currentTime = 0;
-    videoPlayer.play();
-    setMode('video');
-    appendLog('Switched to video. Video showNowPlayingNotification is enabled.');
-  }, [appendLog, audioPlayer, videoPlayer]);
+    audioPlayerRef.current?.pause();
+    audioPlayerRef.current?.setActiveForLockScreen(false);
+    videoRef.current?.play();
+    setMode("video");
+    appendLog(
+      "Switched to video. Video showNowPlayingNotification is enabled.",
+    );
+  }, [appendLog]);
+
+  const stopAudio = useCallback(() => {
+    audioPlayerRef.current?.pause();
+    audioPlayerRef.current?.setActiveForLockScreen(false);
+    audioPlayerRef.current?.clearLockScreenControls();
+    audioPlayerRef.current?.remove();
+    audioPlayerRef.current = null;
+    setAudioSnapshot({
+      currentTime: 0,
+      playbackState: "not-created",
+      playing: false,
+    });
+    setMode((currentMode) =>
+      currentMode === "audio" ? "stopped" : currentMode,
+    );
+    appendLog("Stopped audio. Audio player removed like NativeAudio.reset().");
+  }, [appendLog]);
+
+  const stopVideo = useCallback(() => {
+    videoRef.current?.stop();
+    setVideoKey((currentKey) => currentKey + 1);
+    setVideoSnapshot({
+      currentTime: 0,
+      playing: false,
+      status: "idle",
+    });
+    setMode((currentMode) =>
+      currentMode === "video" ? "stopped" : currentMode,
+    );
+    appendLog(
+      "Stopped video. Background and Now Playing flags disabled like NativeVideo.reset().",
+    );
+  }, [appendLog]);
 
   const stopBoth = useCallback(() => {
-    audioPlayer.pause();
-    audioPlayer.setActiveForLockScreen(false);
-    videoPlayer.pause();
-    setMode('stopped');
-    appendLog('Stopped both players and cleared audio lock-screen controls.');
-  }, [appendLog, audioPlayer, videoPlayer]);
+    audioPlayerRef.current?.pause();
+    audioPlayerRef.current?.setActiveForLockScreen(false);
+    audioPlayerRef.current?.clearLockScreenControls();
+    audioPlayerRef.current?.remove();
+    audioPlayerRef.current = null;
+    setAudioSnapshot({
+      currentTime: 0,
+      playbackState: "not-created",
+      playing: false,
+    });
+    videoRef.current?.stop();
+    setVideoKey((currentKey) => currentKey + 1);
+    setVideoSnapshot({
+      currentTime: 0,
+      playing: false,
+      status: "idle",
+    });
+    setMode("stopped");
+    appendLog("Stopped audio and video using app-style reset paths.");
+  }, [appendLog]);
 
   const summary = useMemo(
     () => [
       `Platform: ${Platform.OS}`,
       `Mode: ${mode}`,
-      `Audio playing: ${String(audioStatus.playing)}`,
-      `Audio state: ${audioStatus.playbackState}`,
-      `Audio current time: ${audioStatus.currentTime.toFixed(1)}s`,
-      `Video playing: ${String(videoPlaying.isPlaying)}`,
-      `Video status: ${videoStatus.status}`,
-      `Video current time: ${videoPlayer.currentTime.toFixed(1)}s`,
+      `Audio player created: ${String(Boolean(audioPlayerRef.current))}`,
+      `Audio playing: ${String(audioSnapshot.playing)}`,
+      `Audio state: ${audioSnapshot.playbackState}`,
+      `Audio current time: ${audioSnapshot.currentTime.toFixed(1)}s`,
+      `Video playing: ${String(videoSnapshot.playing)}`,
+      `Video status: ${videoSnapshot.status}`,
+      `Video current time: ${videoSnapshot.currentTime.toFixed(1)}s`,
     ],
     [
-      audioStatus.currentTime,
-      audioStatus.playbackState,
-      audioStatus.playing,
+      audioSnapshot.currentTime,
+      audioSnapshot.playbackState,
+      audioSnapshot.playing,
       mode,
-      videoPlayer.currentTime,
-      videoPlaying.isPlaying,
-      videoStatus.status,
+      videoSnapshot.currentTime,
+      videoSnapshot.playing,
+      videoSnapshot.status,
     ],
   );
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>
           iOS expo-audio / expo-video controls repro
         </Text>
         <Text style={styles.instructions}>
-          Start audio, lock the device or open iOS Control Center, then return
-          and switch to video. Repeat video to audio. The lock-screen or Control
-          Center controls may disappear or become disabled after switching iOS
-          player types.
+          Here are the steps to reproduce:
+        </Text>
+        <Text>1. play video; observe the lock screen controls are correct</Text>
+        <Text>2. stop video; observe the lock screen controls go away</Text>
+        <Text>3. play audio; observe the lock screen controls are correct</Text>
+        <Text>4. stop audio; observe the lock screen controls go away</Text>
+        <Text>
+          5. play video; observe the lock screen controls are now broken
         </Text>
 
-        <View style={styles.videoFrame}>
-          <VideoView
-            style={styles.video}
-            player={videoPlayer}
-            allowsPictureInPicture
-            nativeControls
-          />
-        </View>
+        <VideoPlayerView
+          key={videoKey}
+          ref={videoRef}
+          onSnapshotChange={setVideoSnapshot}
+        />
 
         <View style={styles.buttons}>
           <Button title="Play audio" onPress={playAudio} />
           <Button title="Play video" onPress={playVideo} />
+          <Button title="Stop audio" onPress={stopAudio} />
+          <Button title="Stop video" onPress={stopVideo} />
           <Button title="Stop both" onPress={stopBoth} />
         </View>
 
         <View style={styles.panel}>
-          {summary.map(item => (
+          {summary.map((item) => (
             <Text key={item} style={styles.status}>
               {item}
             </Text>
@@ -174,44 +352,45 @@ export default function App() {
 
         <View style={styles.panel}>
           <Text style={styles.heading}>Log</Text>
-          {log.map(item => (
-            <Text key={item} style={styles.logLine}>
-              {item}
+          {log.map((item) => (
+            <Text key={item.id} style={styles.logLine}>
+              {item.message}
             </Text>
           ))}
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#f5f5f2',
+    backgroundColor: "#f5f5f2",
+    paddingTop: Platform.OS === "ios" ? 48 : StatusBar.currentHeight,
   },
   content: {
     gap: 16,
     padding: 18,
   },
   title: {
-    color: '#171717',
+    color: "#171717",
     fontSize: 24,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   instructions: {
-    color: '#333',
+    color: "#333",
     fontSize: 16,
     lineHeight: 22,
   },
   videoFrame: {
-    overflow: 'hidden',
-    backgroundColor: '#111',
+    overflow: "hidden",
+    backgroundColor: "#111",
     borderRadius: 8,
   },
   video: {
     aspectRatio: 16 / 9,
-    width: '100%',
+    width: "100%",
   },
   buttons: {
     gap: 10,
@@ -220,22 +399,22 @@ const styles = StyleSheet.create({
     gap: 6,
     padding: 12,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#bbb',
+    borderColor: "#bbb",
     borderRadius: 8,
-    backgroundColor: '#fff',
+    backgroundColor: "#fff",
   },
   heading: {
-    color: '#171717',
+    color: "#171717",
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   status: {
-    color: '#222',
-    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace' }),
+    color: "#222",
+    fontFamily: Platform.select({ ios: "Menlo", android: "monospace" }),
     fontSize: 13,
   },
   logLine: {
-    color: '#444',
+    color: "#444",
     fontSize: 13,
     lineHeight: 18,
   },
