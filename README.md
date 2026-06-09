@@ -9,7 +9,7 @@ On iOS, when the app switches between an `expo-audio` player and an
 `expo-video` player, the lock-screen / Control Center playback controls can
 disappear or become disabled.
 
-The repro mirrors the relevant setup from the larger app:
+The repro mirrors the relevant setup from a larger app:
 
 - `expo-audio` config plugin with `enableBackgroundPlayback: true`
 - `expo-video` config plugin with `supportsBackgroundPlayback: true`
@@ -18,12 +18,6 @@ The repro mirrors the relevant setup from the larger app:
 - video player sets `staysActiveInBackground = true`
 - video player sets `showNowPlayingNotification = true`
 - video URL uses the SermonAudio HLS preview URL (`.m3u8`) from the sermon JSON
-- video metadata matches the current Sermons app `SaVideoPlayer` shape:
-  `title`, `artist`, and `artwork`
-
-The default sources are matching SermonAudio audio and video URLs from the same
-sermon. For a valid switching repro, video-only lock-screen controls should work
-before testing audio/video switching.
 
 ## Versions
 
@@ -60,7 +54,7 @@ Use a physical iOS device when testing lock-screen / Control Center behavior.
    away.
 10. Return to the app and tap **Play video**.
 11. Lock the device or open Control Center and observe the video playback
-   controls are now broken.
+    controls are now broken.
 
 ## Expected
 
